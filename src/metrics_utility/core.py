@@ -16,6 +16,8 @@ mutex = Lock()
 
 gauges = {}  # type: dict[str, Any]
 counters = {}  # type: dict[str, Any]
+_gauge_labels: dict[str, tuple[str, ...]] = {}
+_counter_labels: dict[str, tuple[str, ...]] = {}
 filesWatched = []  # type: list[str]
 
 DEBUG = False
@@ -129,6 +131,16 @@ def watchDirectory(logdir, logfileregex, frequencySeconds, callback):
         t.start()
 
 
+def _validate_labels(
+    name: str, expected: tuple[str, ...], labels: list[str] | None
+) -> None:
+    # Values are passed positionally to both labels() and remove().
+    actual = tuple(labels or ())
+    if actual != expected:
+        message = f"Metric {name!r} expects label names {expected}, got {actual}"
+        raise ValueError(message)
+
+
 def getGauge(name: str, description: str, labelDict: list[str] | None) -> Any:
     """Get or create a Prometheus Gauge metric."""
     if name in gauges:
@@ -141,7 +153,9 @@ def getGauge(name: str, description: str, labelDict: list[str] | None) -> Any:
                 print(f"Creating Gauge: {name}({labelDict})")
                 label_names = labelDict if labelDict is not None else []
                 gauge = prometheus_client.Gauge(name, description, label_names)
+                _gauge_labels[name] = tuple(label_names)
                 gauges[name] = gauge
+    _validate_labels(name, _gauge_labels[name], labelDict)
     return gauge
 
 
@@ -157,7 +171,9 @@ def getCounter(name: str, description: str, labelDict: list[str] | None) -> Any:
                 print(f"Creating Counter: {name}")
                 label_names = labelDict if labelDict is not None else []
                 counter = prometheus_client.Counter(name, description, label_names)
+                _counter_labels[name] = tuple(label_names)
                 counters[name] = counter
+    _validate_labels(name, _counter_labels[name], labelDict)
     return counter
 
 

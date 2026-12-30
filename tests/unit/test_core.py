@@ -3,6 +3,9 @@
 
 import socket
 
+import pytest
+from prometheus_client import REGISTRY
+
 from metrics_utility import core
 
 
@@ -89,6 +92,29 @@ def test_set_gauge() -> None:
     core.set("test_set_gauge", 123.45, labels)
 
     assert "test_set_gauge" in core.gauges
+
+
+def test_reused_gauge_validates_labels_before_update_or_removal() -> None:
+    name = "test_gauge_label_names"
+    labels = {"host": "local", "region": "us"}
+    core.set(name, 1, labels)
+    core.add(name, 2, {"region": "us", "host": "local"})
+
+    with pytest.raises(ValueError, match="test_gauge_label_names.*region.*service"):
+        core.set(name, 4, {"host": "local", "service": "api"})
+    with pytest.raises(ValueError, match="test_gauge_label_names"):
+        core.set(name, None, {"host": "local", "service": "us"})
+
+    assert REGISTRY.get_sample_value(name, labels) == 3
+    assert REGISTRY.get_sample_value(name, {"host": "local", "region": "api"}) is None
+
+
+def test_reused_counter_validates_labels() -> None:
+    name = "test_counter_label_names"
+    core.inc(name, {"region": "us"})
+    core.inc(name, {"region": "eu"})
+    with pytest.raises(ValueError, match="test_counter_label_names.*region.*service"):
+        core.inc(name, {"service": "api"})
 
 
 def test_add_gauge() -> None:
